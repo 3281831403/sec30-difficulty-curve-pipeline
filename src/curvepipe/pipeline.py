@@ -6,7 +6,8 @@ run summary.
 
 The intake is fed one line at a time so a very large batch never has to be
 materialised twice, which keeps peak memory flat when the collector replays a
-busy hour.
+busy hour.  A refused condition is answered before any stage runs, so it can
+never move the meter, the cache or any run counter.
 """
 
 from __future__ import annotations
@@ -33,8 +34,8 @@ def build(lines, capacity=DEFAULT_CAPACITY, meter=None):
         "cache": cache_mod.Cache(capacity),
         "meter": Meter(),
         "stats": {
-            "accepted": len(lines),
-            "rejected": 0,
+            "accepted": len(records),
+            "rejected": sum(reasons.values()),
             "reject_reasons": reasons,
             "requests": 0,
             "hits": 0,
@@ -44,11 +45,15 @@ def build(lines, capacity=DEFAULT_CAPACITY, meter=None):
 
 def search(state, spec):
     """Answer one condition; ``{"ok": bool, "hits": [...]}``."""
-    if not isinstance(spec, dict):
-        return {"ok": True, "hits": []}
+    ok, reason = query_mod.validate(spec)
+    if not ok:
+        return {"ok": False, "reason": reason, "hits": []}
+    stats = state["stats"]
+    stats["requests"] += 1
     hits = query_mod.run(
         state["index"], state["cache"], spec, meter=state["meter"]
     )
+    stats["hits"] += len(hits)
     return {"ok": True, "hits": hits}
 
 
